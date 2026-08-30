@@ -1,36 +1,27 @@
 package org.example;
 
+import jakarta.persistence.*;
+import lombok.*;
+
+@Entity
+@Table(name = "users")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+@ToString
 public class User{
+
+    @Id
+    private String id;
+
     private String login;
-    private String password;
+
+    @Column(name = "password_hash")
+    private String passwordHash;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private Role role;
-    private Integer rentedVehicleId;
-
-    public User(String login, String password, Role role, Integer rentedVehicleId){
-        this.login = login;
-        this.password = password;
-        this.role = role;
-        this.rentedVehicleId = rentedVehicleId;
-    }
-
-    public String getLogin(){
-        return login;
-    }
-    public String getPassword(){
-        return password;
-    }
-    public Role getRole(){
-        return role;
-    }
-    public Integer getRentedVehicleId(){
-        return rentedVehicleId;
-    }
-
-    public void setRentedVehicleId(Integer rentedVehicleId){
-        this.rentedVehicleId = rentedVehicleId;
-    }
-
-    public User copy() {
-        return new User(login, password, role, rentedVehicleId);
-    }
 }

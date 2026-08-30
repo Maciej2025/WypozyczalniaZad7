@@ -1,14 +1,11 @@
 package org.example;
+
 import java.util.List;
+import java.util.Optional;
 
 public interface IVehicleRepository{
-
-    boolean rentVehicle(int id);
-    boolean returnVehicle(int id);
-
-    List<Vehicle> getVehicles();
-
-    void add(Vehicle vehicle);
-    boolean remove(int id);
-    Vehicle getVehicle(int id);
+    List<Vehicle> findAll();
+    Optional<Vehicle> findById(String id);
+    Vehicle save(Vehicle vehicle);
+    void deleteById(String id);
 }

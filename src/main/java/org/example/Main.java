@@ -1,20 +1,45 @@
 package org.example;
 
-import java.util.List;
-import java.util.Scanner;
+import org.example.jdbc.RentalJdbcRepository;
+import org.example.jdbc.UserJdbcRepository;
+import org.example.jdbc.VehicleJdbcRepository;
+import java.util.*;
 
-public class Main {
+public class Main{
 
-    public static void main(String[] args) {
+    public static void main(String[] args){
 
-        IVehicleRepository repozytorium = new VehicleRepository();
-        IUserRepository repozytoriumUserow = new UserRepository();
-        Authentication auth = new Authentication(repozytoriumUserow);
+        IVehicleRepository repozytorium;
+        IUserRepository repozytoriumUserow;
+        IRentalRepository repozytoriumWypozyczen;
+
+        if(args.length > 0 && args[0].equalsIgnoreCase("jdbc")){
+            System.out.println("-----====== Tryb JDBC ======-----");
+            repozytorium = new VehicleJdbcRepository();
+            repozytoriumUserow = new UserJdbcRepository();
+            repozytoriumWypozyczen = new RentalJdbcRepository();
+        }else{
+            System.out.println("-----====== Tryb Hibernate ======-----");
+
+            repozytorium = new HibernateVehicleRepository();
+            repozytoriumUserow = new HibernateUserRepository();
+            repozytoriumWypozyczen = new HibernateRentalRepository();
+        }
+
+        IVehicleCategoryConfigRepository configRepo = new VehicleCategoryConfigRepository();
+
+        IAuthService auth = new AuthService(repozytoriumUserow);
+        IRentalService rentalService = new RentalService(repozytoriumWypozyczen);
+
+        VehicleCategoryConfigService configService = new VehicleCategoryConfigService(configRepo);
+        VehicleValidator validator = new VehicleValidator(configService);
+        IVehicleService vehicleService = new VehicleService(repozytorium, repozytoriumWypozyczen, validator);
+
         Scanner scanner = new Scanner(System.in);
 
         boolean systemDziala = true;
 
-        while (systemDziala){
+        while(systemDziala){
             System.out.println("\n-------== Menu ==-------");
             System.out.println("1. Zaloguj się do systemu");
             System.out.println("2. Zarejestruj się");
@@ -27,7 +52,7 @@ public class Main {
                 System.out.println("Koniec programu");
                 systemDziala = false;
                 break;     //////////////////////////////////////
-            }else if(opcjaStart.equals("2") == true){
+            }else if(opcjaStart.equals("2")){
                 System.out.println("\n-------== Rejestracja ==-------");
                 System.out.print("Podaj nowy login: ");
                 String nowyLogin = scanner.nextLine();
@@ -35,10 +60,7 @@ public class Main {
                 System.out.print("Podaj hasło: ");
                 String noweHaslo = scanner.nextLine();
 
-                String hashedHaslo = Authentication.hashPassword(noweHaslo);
-                User nowyUser = new User(nowyLogin, hashedHaslo, Role.USER, null);
-
-                if(repozytoriumUserow.addUser(nowyUser)){
+                if(auth.register(nowyLogin, noweHaslo)){
                     System.out.println("Konto zostało pomyślnie utworzone");
                 }else{
                     System.out.println("Błąd: Użytkownik o takim loginie już istnieje");
@@ -73,9 +95,9 @@ public class Main {
             //////////////////////////////////////////////////////////////////////////////////////////////////////
             while(czy_petla){
                 if(zalogowanyUser.getRole() == Role.ADMIN){
-                    czy_petla = menuAdmina(scanner, repozytorium, repozytoriumUserow);
+                    czy_petla = menuAdmina(scanner, repozytorium, repozytoriumUserow, repozytoriumWypozyczen, vehicleService, configService);
                 }else{
-                    czy_petla = menuUzytkownika(scanner, repozytorium, repozytoriumUserow, zalogowanyUser);
+                    czy_petla = menuUzytkownika(scanner, repozytorium, zalogowanyUser, vehicleService, rentalService, repozytoriumWypozyczen);
                 }
             }
             //////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -83,7 +105,7 @@ public class Main {
         scanner.close();
     }
 
-    private static boolean menuUzytkownika(Scanner scanner, IVehicleRepository repozytorium, IUserRepository repozytoriumUserow, User user){
+    private static boolean menuUzytkownika(Scanner scanner, IVehicleRepository repozytorium, User user, IVehicleService vehicleService, IRentalService rentalService, IRentalRepository repozytoriumWypozyczen){
         System.out.println("\n-------== wypożyczalnia samochodów ==-------");
         System.out.println("1. Wyświetl moje dane i wypożyczony pojazd");
         System.out.println("2. Wypożycz pojazd");
@@ -93,14 +115,23 @@ public class Main {
 
         String numer = scanner.nextLine();
 
+        Optional<Rental> userRental = Optional.empty();
+        for (Rental x : repozytoriumWypozyczen.findAll()){
+            if (x.getUser().getId().equals(user.getId()) && x.isActive()){
+                userRental = Optional.of(x);
+                break;
+            }
+        }
+
         switch(numer){
             case "1":
                 System.out.println("\n---= Twoje dane =---");
                 System.out.println("Login: " + user.getLogin() + " | Rola: " + user.getRole());
-                if(user.getRentedVehicleId() != null){
-                    Vehicle pojazd = repozytorium.getVehicle(user.getRentedVehicleId());
-                    if(pojazd != null){
-                        System.out.println("Wypożyczony pojazd: " + pojazd.toString());
+
+                if(userRental.isPresent()){
+                    Optional<Vehicle> pojazd = repozytorium.findById(userRental.get().getVehicle().getId());
+                    if(pojazd.isPresent()){
+                        System.out.println("Wypożyczony pojazd: " + pojazd.get().toString());
                     }else{
                         System.out.println("Błąd: pojazd usunięty z bazy");
                     }
@@ -110,47 +141,41 @@ public class Main {
                 break;
 
             case "2":
-                if (user.getRentedVehicleId() != null){
+                if (userRental.isPresent()){
                     System.out.println("Błąd: Masz już wypożyczony pojazd");
                     break;
                 }
                 System.out.println("\n---= Dostępne pojazdy =---");
-                for(Vehicle x : repozytorium.getVehicles()){
-                    if(x.isRented() == false){
-                        System.out.println(x.toString());
-                    }
+                for(Vehicle x : vehicleService.getAvailableVehicles()){
+                    System.out.println(x.toString());
                 }
 
-                System.out.print("\nPodaj ID pojazdu do wypożyczenia: ");
-                try{
-                    int rentId = Integer.parseInt(scanner.nextLine());
-                    if(repozytorium.rentVehicle(rentId)){
-                        user.setRentedVehicleId(rentId);
-                        repozytoriumUserow.update(user); // zapis do pliku users.csv
+                System.out.print("\nPodaj ID pojazdu do wypożyczenia (pełny tekst UUID): ");
+                String rentId = scanner.nextLine();
+
+                if(repozytorium.findById(rentId).isEmpty()){
+                    System.out.println("Błąd: Pojazd o podanym ID nie istnieje");
+                }else{
+                    if(rentalService.rentVehicle(user.getId(), rentId)){
                         System.out.println("Sukces: Wypożyczono pojazd o ID " + rentId);
                     }else{
-                        System.out.println("Błąd: Pojazd nie istnieje lub jest już wypożyczony");
+                        System.out.println("Błąd: Ten pojazd jest już wypożyczony");
                     }
-                }catch(NumberFormatException e){
-                    System.out.println("Błąd: ID musi być liczbą całkowitą");
                 }
                 break;
 
             case "3":
-                if(user.getRentedVehicleId() == null){
+                if(userRental.isEmpty()){
                     System.out.println("Błąd: Nie masz aktualnie wypożyczonego pojazdu");
                     break;
                 }
 
-                System.out.print("\nCzy potwierdzasz zwrot pojazdu o ID " + user.getRentedVehicleId() + "? ( tak/nie ): ");
+                System.out.print("\nCzy potwierdzasz zwrot pojazdu o ID " + userRental.get().getVehicle().getId() + "? ( tak/nie ): ");
                 String potwierdzenie = scanner.nextLine();
 
                 if(potwierdzenie.equalsIgnoreCase("tak")){
-                    int zwracaneId = user.getRentedVehicleId();
-                    if(repozytorium.returnVehicle(zwracaneId)){
-                        user.setRentedVehicleId(null);
-                        repozytoriumUserow.update(user);
-                        System.out.println("Sukces: Zwrócono pojazd o ID " + zwracaneId);
+                    if(rentalService.returnVehicle(user.getId())){
+                        System.out.println("Sukces: Zwrócono pojazd");
                     }else{
                         System.out.println("Błąd: Wystąpił problem ze zwrotem pojazdu w bazie");
                     }
@@ -169,7 +194,7 @@ public class Main {
         return true;
     }
 
-    private static boolean menuAdmina(Scanner scanner, IVehicleRepository repozytorium, IUserRepository repozytoriumUserow){
+    private static boolean menuAdmina(Scanner scanner, IVehicleRepository repozytorium, IUserRepository repozytoriumUserow, IRentalRepository repozytoriumWypozyczen, IVehicleService vehicleService, VehicleCategoryConfigService configService){
         System.out.println("\n-------== Menu admina ==-------");
         System.out.println("1. Wyświetl listę wszystkich samochodów");
         System.out.println("2. Dodaj nowy pojazd");
@@ -184,7 +209,7 @@ public class Main {
         switch (numer){
             case "1":
                 System.out.println("\n---= Lista pojazdów =---");
-                List<Vehicle> listaPoj = repozytorium.getVehicles();
+                List<Vehicle> listaPoj = vehicleService.getAllVehicles();
 
                 if(listaPoj.isEmpty()){
                     System.out.println("Brak pojazdów w systemie");
@@ -197,15 +222,20 @@ public class Main {
 
             case "2":
                 System.out.println("\n---= Dodawanie pojazdu =---");
+                System.out.println("Dostępne kategorie:");
+                for(VehicleCategoryConfig c : configService.getAllCategories()){
+                    System.out.println("- " + c.getCategory());
+                }
+                System.out.print("Podaj kategorię pojazdu: ");
+                String category = scanner.nextLine();
+
+                Optional<VehicleCategoryConfig> regulyOpcja = configService.getByCategory(category);
+                if(regulyOpcja.isEmpty()){
+                    System.out.println("Błąd: Nie ma takiej kategorii w pliku JSON");
+                    break;
+                }
+
                 try {
-                    System.out.print("Podaj ID: ");
-                    int id = Integer.parseInt(scanner.nextLine());
-
-                    if(repozytorium.getVehicle(id) != null){
-                        System.out.println("Błąd: Pojazd o takim ID już istnieje");
-                        break;
-                    }
-
                     System.out.print("Podaj markę: ");
                     String brand = scanner.nextLine();
 
@@ -218,58 +248,89 @@ public class Main {
                     System.out.print("Podaj cenę: ");
                     double price = Double.parseDouble(scanner.nextLine());
 
-                    System.out.print("Czy to motocykl? ( tak/nie ): ");
-                    String czyMotor = scanner.nextLine();
+                    System.out.print("Podaj rejestrację: ");
+                    String plate = scanner.nextLine();
 
-                    if(czyMotor.equalsIgnoreCase("tak")){
-                        System.out.print("Podaj kategorię motocykla (A, A1, A2, AM, B): ");
-                        String category = scanner.nextLine();
-                        try {
-                            MotorcycleCategory motorEnum = MotorcycleCategory.valueOf(category.toUpperCase());
-                            repozytorium.add(new Motorcycle(id, brand, model, year, price, false, motorEnum));
-                            System.out.println("Sukces: Motor dodany");
-                        } catch (IllegalArgumentException e) {
-                            System.out.println("Błąd: Podano nieznaną kategorię");
+                    Map<String, Object> attributes = new HashMap<>();
+                    VehicleCategoryConfig reguly = regulyOpcja.get();
 
+                    if(reguly.getAttributes() != null){
+                        for(Map.Entry<String, String> reg : reguly.getAttributes().entrySet()){
+                            System.out.print("Podaj atrybut specyficzny " + reg.getKey() + " (typ " + reg.getValue() + "): ");
+                            String wartosc = scanner.nextLine();
+
+                            if(reg.getValue().equalsIgnoreCase("number")){
+                                attributes.put(reg.getKey(), Double.parseDouble(wartosc));
+                            }else if(reg.getValue().equalsIgnoreCase("boolean")){
+                                attributes.put(reg.getKey(), Boolean.parseBoolean(wartosc));
+                            }else{
+                                attributes.put(reg.getKey(), wartosc);
+                            }
                         }
-                    }else{
-                        repozytorium.add(new Car(id, brand, model, year, price, false));
-                        System.out.println("Sukces: Samochod dodany");
                     }
 
+                    Vehicle v = Vehicle.builder()
+                            .id(null)
+                            .brand(brand)
+                            .model(model)
+                            .year(year)
+                            .price(price)
+                            .plate(plate)
+                            .category(category)
+                            .attributes(attributes)
+                            .build();
+
+                    vehicleService.addVehicle(v);
+                    System.out.println("Sukces: Pojazd (" + category + ") dodany");
+
                 }catch(NumberFormatException e){
-                    System.out.println("Błąd: Nieodpowiednia cyfra");
+                    System.out.println("Błąd: Oczekiwano liczby");
+                }catch(IllegalArgumentException e){
+                    System.out.println("Błąd walidacji: " + e.getMessage());
                 }
                 break;
 
             case "3":
-                System.out.print("\nPodaj ID pojazdu do usunięcia: ");
-                try{
-                    int usuwaneId = Integer.parseInt(scanner.nextLine());
-                    if(repozytorium.remove(usuwaneId)){
+                System.out.print("\nPodaj ID pojazdu do usunięcia (pełny tekst UUID): ");
+                String usuwaneId = scanner.nextLine();
+
+                Optional<Vehicle> vec = repozytorium.findById(usuwaneId);
+                if(vec.isPresent()){
+                    try{
+                        vehicleService.removeVehicle(usuwaneId);
                         System.out.println("Sukces: Usunięto pojazd o ID " + usuwaneId);
-                    }else{
-                        System.out.println("Błąd: Pojazd o takim ID nie istnieje");
+                    }catch(Exception e){
+                        System.out.println("Błąd: " + e.getMessage());
                     }
-                }catch(NumberFormatException e){
-                    System.out.println("Błąd: Nieodpowiednie ID");
+                }else{
+                    System.out.println("Błąd: Pojazd o takim ID nie istnieje");
                 }
                 break;
 
             case "4":
                 System.out.println("\n---= Lista użytkowników =---");
-                List<User> ListaUserow = repozytoriumUserow.getUsers();
+                List<User> ListaUserow = repozytoriumUserow.findAll();
+
                 if(ListaUserow.isEmpty()){
                     System.out.println("Brak użytkowników w systemie");
                 }else{
                     for(User x : ListaUserow){
                         System.out.print("Login: " + x.getLogin() + " | Rola: " + x.getRole() + " | Wypożyczone: ");
-                        if(x.getRentedVehicleId() != null){
-                            Vehicle pojazd = repozytorium.getVehicle(x.getRentedVehicleId());
-                            if(pojazd != null){
-                                System.out.println(pojazd.getBrand() + " " + pojazd.getModel() + " (ID: " + pojazd.getId() + ")");
+
+                        Optional<Rental> activeRental = Optional.empty();
+                        for (Rental xx : repozytoriumWypozyczen.findAll()){
+                            if (xx.getUser().getId().equals(x.getId()) && xx.isActive()){
+                                activeRental = Optional.of(xx);
+                                break;
+                            }
+                        }
+
+                        if(activeRental.isPresent()){
+                            Optional<Vehicle> pojazd = repozytorium.findById(activeRental.get().getVehicle().getId());
+                            if(pojazd.isPresent()){
+                                System.out.println(pojazd.get().getBrand() + " " + pojazd.get().getModel() + " (ID: " + pojazd.get().getId() + ")");
                             }else{
-                                System.out.println("Nieznany pojazd (ID: " + x.getRentedVehicleId() + ")");
+                                System.out.println("Nieznany pojazd (ID: " + activeRental.get().getVehicle().getId() + ")");
                             }
                         }else{
                             System.out.println("Brak");
@@ -282,16 +343,17 @@ public class Main {
                 System.out.print("\nPodaj login użytkownika do usunięcia: ");
                 String loginDoUsuniecia = scanner.nextLine();
 
-                User sprawdzanyUser = repozytoriumUserow.getUser(loginDoUsuniecia);
+                Optional<User> sprawdzanyUserOpt = repozytoriumUserow.findByLogin(loginDoUsuniecia);
 
-                if(sprawdzanyUser == null){
+                if(sprawdzanyUserOpt.isEmpty()){
                     System.out.println("Błąd: Taki użytkownik nie istnieje");
-                }else if(sprawdzanyUser.getRentedVehicleId() != null){
-                    System.out.println("Błąd: Użytkownik ma wypożyczony pojazd (ID: " + sprawdzanyUser.getRentedVehicleId() + " )");
-                }else if(sprawdzanyUser.getRole() == Role.ADMIN){
-                    System.out.println("Błąd: Nie można usunąć konta administratora");
-                }else{
-                    if(repozytoriumUserow.removeUser(loginDoUsuniecia)){
+                }else {
+                    User sprawdzanyUser = sprawdzanyUserOpt.get();
+
+                    if(sprawdzanyUser.getRole() == Role.ADMIN){
+                        System.out.println("Błąd: Nie można usunąć konta administratora");
+                    }else{
+                        repozytoriumUserow.deleteById(sprawdzanyUser.getId());
                         System.out.println("Sukces: Usunięto użytkownika " + loginDoUsuniecia);
                     }
                 }

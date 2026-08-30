@@ -1,15 +1,15 @@
 package org.example;
 
+
+import org.example.User;
+
 import java.util.List;
+import java.util.Optional;
 
 public interface IUserRepository{
-
-    User getUser(String login);
-
-    List<User> getUsers();
-
-    void update(User user);
-
-    boolean addUser(User user);
-    boolean removeUser(String login);
+    List<User> findAll();
+    Optional<User> findById(String id);
+    Optional<User> findByLogin(String login);
+    User save(User user);
+    void deleteById(String id);
 }

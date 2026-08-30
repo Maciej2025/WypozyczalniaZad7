@@ -1,130 +1,71 @@
 package org.example;
 
-import java.io.*;
-import java.util.ArrayList;
+import com.google.gson.reflect.TypeToken;
+import java.lang.reflect.Type;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 public class VehicleRepository implements IVehicleRepository{
 
-    private List<Vehicle> listaPojazdow = new ArrayList<>();
-    private final String nazwa_pliku = "vehicles.csv";
+    private final JsonFileStorage<Vehicle> storage;
 
     public VehicleRepository(){
-        load();
+        Type type = new TypeToken<List<Vehicle>>(){}.getType();
+        this.storage = new JsonFileStorage<>("vehicles.json", type);
     }
 
     @Override
-    public boolean rentVehicle(int id){
-        for (Vehicle x : listaPojazdow){
-            if (x.getId() == id && x.isRented() == false){
-                x.setRented(true);
-                save();
-                return true;
+    public List<Vehicle> findAll(){
+        return storage.load();
+    }
+
+    @Override
+    public Optional<Vehicle> findById(String id){
+        List<Vehicle> vehicles = findAll();
+
+        for(Vehicle x : vehicles){
+            if(x.getId().equals(id)){
+                return Optional.of(x);
             }
         }
-        return false;
+        return Optional.empty();
     }
 
     @Override
-    public boolean returnVehicle(int id){
-        for (Vehicle x : listaPojazdow) {
-            if (x.getId() == id && x.isRented() == true) {
-                x.setRented(false);
-                save();
-                return true;
-            }
-        }
-        return false;
-    }
+    public Vehicle save(Vehicle vehicle) {
+        List<Vehicle> vehicles = findAll();
 
-    @Override
-    public List<Vehicle> getVehicles(){
-        List<Vehicle> kopiaListy = new ArrayList<>();
-        for (Vehicle x : listaPojazdow){
-            kopiaListy.add(x.copy());
-        }
-        return kopiaListy;
-    }
-
-
-
-    @Override
-    public void add(Vehicle vehicle){
-        listaPojazdow.add(vehicle);
-        save();
-    }
-
-    @Override
-    public boolean remove(int id){
-        for(int i = 0; i < listaPojazdow.size(); i++){
-            Vehicle x = listaPojazdow.get(i);
-
-            if(x.getId() == id){
-                listaPojazdow.remove(i);
-                save();
-                return true;
-            }
-        }
-        return false;
-    }
-
-    @Override
-    public Vehicle getVehicle(int id){
-        for (Vehicle x : listaPojazdow){
-            if (x.getId() == id){
-                return x.copy();
-            }
-        }
-        return null;
-    }
-
-
-
-    public void save(){
-        try (PrintWriter writer = new PrintWriter(new FileWriter(nazwa_pliku))){
-            for (Vehicle x : listaPojazdow){
-                writer.println(x.toCSV());
-            }
-        } catch (IOException e){
-            System.out.println("Błąd: " + e.getMessage());
-        }
-    }
-
-
-    public void load() {
-        listaPojazdow.clear();
-        try(BufferedReader reader = new BufferedReader(new FileReader(nazwa_pliku))){
-            String linijka;
-
-
-            while((linijka = reader.readLine()) != null){
-
-                linijka = linijka.trim().replace("\uFEFF", ""); // naprawa bledu
-                if(linijka.isEmpty()){
-                    continue;
+        if(vehicle.getId() == null || vehicle.getId().isEmpty()){
+            vehicle.setId(UUID.randomUUID().toString());
+            vehicles.add(vehicle);
+        }else{
+            for(int i = 0; i < vehicles.size(); i++){
+                if(vehicles.get(i).getId().equals(vehicle.getId())){
+                    vehicles.set(i, vehicle);
+                    break;
                 }
-
-                String[] wyraz = linijka.split(";");
-
-                String type = wyraz[0];
-                int id = Integer.parseInt(wyraz[1]);
-                String brand = wyraz[2];
-                String model = wyraz[3];
-                int year = Integer.parseInt(wyraz[4]);
-                double price = Double.parseDouble(wyraz[5]);
-                boolean rented = Boolean.parseBoolean(wyraz[6]);
-
-                if("MOTORCYCLE".equals(type)){
-                    String kategoriaWString = wyraz[7];
-                    MotorcycleCategory MotorEnum = MotorcycleCategory.valueOf(kategoriaWString.toUpperCase());
-                    listaPojazdow.add(new Motorcycle(id, brand, model, year, price, rented, MotorEnum));
-                } else if("CAR".equals(type)){
-                    listaPojazdow.add(new Car(id, brand, model, year, price, rented));
-                }
-
             }
-        }catch(Exception e){
-            System.out.println("Błąd: " + e.getMessage());
+        }
+        storage.save(vehicles);
+        return vehicle;
+    }
+
+    @Override
+    public void deleteById(String id){
+        List<Vehicle> vehicles = findAll();
+        Vehicle doUsuniecia = null;
+
+        for(Vehicle x : vehicles){
+            if(x.getId().equals(id)){
+                doUsuniecia = x;
+                break;
+            }
+        }
+
+        if(doUsuniecia != null){
+            vehicles.remove(doUsuniecia);
+            storage.save(vehicles);
         }
     }
 }
